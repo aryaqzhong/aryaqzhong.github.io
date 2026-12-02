@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowRefine-Sep · Qing (Arya) Zhong</title>
+<meta name="description" content="A flow-matching refiner for separated speech, measured on the words: one sampling step lowers Whisper's error rate, sixteen steps invent fluent words, and the same network trained by plain regression does best.">
+<link rel="canonical" href="https://aryaqzhong.github.io/projects/flowrefine-sep/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="FlowRefine-Sep">
+<meta property="og:description" content="A generative model polishes separated speech. One sampling step repairs the words; sixteen steps rewrite them.">
+<meta property="og:url" content="https://aryaqzhong.github.io/projects/flowrefine-sep/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='80' font-size='84' text-anchor='middle'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="fr.css">
+</head>
+<body>
+<header class="bar" id="bar">
+  <a class="brand" href="#top">FlowRefine-Sep</a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#problem"><span>01</span>Problem</a>
+    <a href="#method"><span>02</span>Method</a>
+    <a href="#results"><span>03</span>Results</a>
+    <a href="#errors"><span>04</span>Errors</a>
+    <a href="#takeaways"><span>05</span>Takeaways</a>
+    <a href="#listen"><span>06</span>Listen</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <canvas class="art" id="art" aria-label="Lines flowing from a cloud of noise into words"></canvas>
+    <div class="hero-text">
+      <h1>FlowRefine-Sep</h1>
+      <div>
+        <p class="lede">A generative model polishes separated speech. One sampling step repairs the words; sixteen steps rewrite them.</p>
+        <p class="meta">Qing (Arya) Zhong · personal research project · 2026 · <a href="/#research">research</a> · <a href="https://github.com/aryaqzhong/FlowRefine-Sep">code ↗</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="problem">
+    <p class="no" aria-hidden="true">01</p>
+    <div class="body">
+      <h2>Cleaner speech, different words</h2>
+      <p>When two people talk at once, a separation network such as Conv-TasNet<a class="cite" href="#r1">[1]</a> pulls their voices apart but leaves scratches: traces of the other voice, smeared consonants. A generative refiner redraws those parts from what clean speech sounds like<a class="cite" href="#r2">[2, 3]</a>. It can redraw the words too.</p>
+
+      <div class="tabs" role="tablist" aria-label="Version" data-tabs="teaser">
+        <button role="tab" data-v="separator"><span>1</span>Separator</button>
+        <button role="tab" data-v="n1"><span>2</span>One step</button>
+        <button role="tab" data-v="n4"><span>3</span>Four steps</button>
+        <button role="tab" data-v="n16"><span>4</span>Sixteen steps</button>
+      </div>
+      <div class="fig solo">
+        <div class="sentence">
+          <p class="said" id="said"></p>
+          <p class="heard" id="heard" aria-live="polite"></p>
+          <div class="ink" id="ink"><img id="ink-img" alt=""><i id="ink-head"></i></div>
+          <div class="row">
+            <button class="play" id="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4v16l13-8z"/><path class="stop" d="M6 6h12v12H6z"/></svg><span>listen</span></button>
+            <span id="wer"></span>
+          </div>
+          <p class="keyline"><span><span class="w st-fixed">he’s</span>repaired</span><span><span class="w st-new">softly</span>invented</span><span><span class="w st-missing">who’s</span>missing</span><span><span class="w st-err">of</span>misheard</span></p>
+        </div>
+      </div>
+      <p class="cap">One test sentence, transcribed by Whisper after each version, and its spectrogram.</p>
+
+      <ul class="sq">
+        <li>One sampling step lowers the word error rate from 13.6% to 10.8%.</li>
+        <li>Sixteen steps raise it to 18.2%, worse than the separator, while the speech sounds cleaner than the clean recording.</li>
+        <li>The same network trained by plain regression does best: 9.4%.</li>
+      </ul>
+
+      <h3>Related work</h3>
+      <div class="tool"><b>Separation</b><ul><li>Conv-TasNet<a class="cite" href="#r1">[1]</a><code>time-domain masking</code></li><li>LibriMix<a class="cite" href="#r4">[4]</a><code>two talkers + noise</code></li></ul></div>
+      <div class="tool"><b>Refiners</b><ul><li>Diffiner<a class="cite" href="#r2">[2]</a><code>diffusion, enhancement</code></li><li>Hirano et al.<a class="cite" href="#r3">[3]</a><code>diffusion, separation</code></li></ul></div>
+      <div class="tool"><b>Failures</b><ul><li>StoRM<a class="cite" href="#r5">[5]</a><code>vocalizing, breathing</code></li><li>Lemercier et al.<a class="cite" href="#r6">[6]</a><code>one network, two objectives</code></li></ul></div>
+
+      <h3>Questions</h3>
+      <ul class="sq">
+        <li>Does refining lower the word error rate?</li>
+        <li>What do the number of steps and the start noise do?</li>
+        <li>Does a regression-trained twin of the same network do as well?</li>
+        <li>When words go wrong, are they borrowed or invented?</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="method">
+    <p class="no" aria-hidden="true">02</p>
+    <div class="body">
+      <h2>Separate, then walk a straight line</h2>
+      <p>The refiner starts from the separator’s estimate and learns what is still wrong with it.</p>
+
+      <div class="tabs" role="tablist" aria-label="Step" data-tabs="method">
+        <button role="tab"><span>1</span>Separate</button>
+        <button role="tab"><span>2</span>Start</button>
+        <button role="tab"><span>3</span>Walk N steps</button>
+        <button role="tab"><span>4</span>Regression twin</button>
+      </div>
+      <div class="fig">
+        <div class="view" id="pipe"></div>
+        <div class="logic">
+          <div class="logic-h">Refining logic</div>
+          <pre id="code"><span><b>1</b>est = conv_tasnet(mixture)</span><span><b>2</b>x = est + sigma * noise</span><span><b>3</b>for k in range(N):</span><span><b>4</b>    x = x + unet(x, k / N, sigma, est, mixture) / N</span><span><b>5</b>out = x</span><span><b>6</b> </span><span><b>7</b>twin = est + unet_mse(est, mixture)</span></pre>
+          <div class="logic-f" id="code-f"></div>
+        </div>
+      </div>
+
+      <h3>Why one step is a regression</h3>
+      <p>Flow matching<a class="cite" href="#r7">[7]</a> trains on straight lines from a start <span class="m">x</span><sub>0</sub> to the clean source <span class="m">x</span><sub>1</sub>. The network’s output is the average direction over all clean signals that fit what it sees:</p>
+      <div class="math"><i>x<sub>t</sub></i> = (1 − <i>t</i>) <i>x</i><sub>0</sub> + <i>t x</i><sub>1</sub>,&#8195;<i>v</i>(<i>x</i>, <i>t</i>) = E[ <i>x</i><sub>1</sub> − <i>x</i><sub>0</sub> | <i>x<sub>t</sub></i> = <i>x</i> ]<br>one step:&#8194;<i>x</i><sub>0</sub> + <i>v</i>(<i>x</i><sub>0</sub>, 0) = E[ <i>x</i><sub>1</sub> | <i>x</i><sub>0</sub> ]</div>
+      <p>One step lands on the average clean signal, exactly what regression learns. More steps follow the flow as it bends toward one particular signal. When the evidence is ambiguous, the average is a blur, and a sample is a clean word that may be the wrong one: the perception–distortion trade-off<a class="cite" href="#r8">[8]</a>.</p>
+
+      <div class="tabs" role="tablist" aria-label="Euler steps" data-tabs="toy">
+        <button role="tab" data-n="1"><span>1</span>step</button>
+        <button role="tab" data-n="2"><span>2</span>steps</button>
+        <button role="tab" data-n="4"><span>4</span>steps</button>
+        <button role="tab" data-n="8"><span>8</span>steps</button>
+        <button role="tab" data-n="16"><span>16</span>steps</button>
+      </div>
+      <div class="fig">
+        <div class="view"><canvas class="toyc" id="toy" aria-label="Dots flowing from a noisy start toward two candidate words"></canvas></div>
+        <div class="logic">
+          <div class="logic-h">A toy with exact velocities</div>
+          <pre id="toy-code"><span><b>1</b>x = start + sigma * noise</span><span><b>2</b>for k in range(N):</span><span><b>3</b>    x = x + v(x, k / N) / N</span><span><b>4</b> </span><span><b>5</b>N = 1     lands on the average</span><span><b>6</b>N = 16    lands on a word</span></pre>
+          <div class="logic-f" id="toy-f"></div>
+        </div>
+      </div>
+      <p class="cap">Two clean signals fit the evidence, “trees” with weight 0.62 and “trick” with 0.38. Each dot starts at the estimate plus noise; the lines are their paths.</p>
+
+      <h3>Measures</h3>
+      <div class="tool"><b>Words</b><ul><li>word error rate<code>whisper(out) vs whisper(clean)</code></li><li>capped<code>min(errors, words) per sentence</code></li><li>borrowed words<code>wrong words the other talker said</code></li></ul></div>
+      <div class="tool"><b>Fidelity</b><ul><li>SI-SDR<a class="cite" href="#r9">[9]</a><code>scale-invariant SNR, dB</code></li><li>PESQ<a class="cite" href="#r10">[10]</a><code>perceptual quality</code></li><li>ESTOI<a class="cite" href="#r11">[11]</a><code>intelligibility</code></li></ul></div>
+      <div class="tool"><b>Sound</b><ul><li>DNSMOS<a class="cite" href="#r12">[12]</a><code>no reference needed</code></li><li>speaker similarity<a class="cite" href="#r13">[13]</a><code>WavLM cosine</code></li></ul></div>
+      <div class="tool"><b>Data</b><ul><li>Libri2Mix<a class="cite" href="#r4">[4]</a><code>16 kHz, noisy, min</code></li><li>test<code>3000 mixtures, 6000 voices</code></li><li>statistics<code>paired bootstrap, 95%</code></li></ul></div>
+      <p class="small" style="margin-top:30px">Whisper large-v3-turbo<a class="cite" href="#r14">[14]</a> transcribes every version; the reference is its own transcript of the clean source, so its habits cancel out. Both U-Nets train for 150,000 steps on the separator’s outputs for LibriSpeech<a class="cite" href="#r16">[16]</a> train-100 mixed with WHAM! noise<a class="cite" href="#r17">[17]</a>, whose talkers the separator never heard. The separator is the public Asteroid model<a class="cite" href="#r15">[15]</a> (12.55 dB SI-SDR improvement); my own reproduction reaches 12.42 dB.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="results">
+    <p class="no" aria-hidden="true">03</p>
+    <div class="body">
+      <h2>One step helps. More steps trade words for sound.</h2>
+
+      <div class="tabs" role="tablist" aria-label="Versions shown" data-tabs="compare">
+        <button role="tab"><span>1</span>■ Separator</button>
+        <button role="tab"><span>2</span>● + one step</button>
+        <button role="tab"><span>3</span>◆ + regression twin</button>
+        <button role="tab"><span>4</span>○ + sixteen steps</button>
+      </div>
+      <div class="fig solo"><div class="chart" id="compare"></div></div>
+      <p class="cap">Means over 6,000 test utterances with 95% intervals; the version just added is black. Word error rate is capped at 100% per sentence.</p>
+      <ul class="sq">
+        <li>One step: word error −2.8 points [−3.1, −2.5], SI-SDR +1.5 dB, DNSMOS 2.89 → 3.20. On my own separator, which it never saw, the gain is the same.</li>
+        <li>The regression twin: 9.4% word error, 1.3 points below one flow step, with more SI-SDR and ESTOI.</li>
+        <li>Sixteen steps: the most natural sound and the most errors.</li>
+      </ul>
+
+      <div class="tabs" role="tablist" aria-label="Sampling steps" data-tabs="steps">
+        <button role="tab" data-n="1"><span>1</span>step</button>
+        <button role="tab" data-n="2"><span>2</span>steps</button>
+        <button role="tab" data-n="4"><span>4</span>steps</button>
+        <button role="tab" data-n="8"><span>8</span>steps</button>
+        <button role="tab" data-n="16"><span>16</span>steps</button>
+      </div>
+      <div class="fig solo"><div class="chart" id="tradeoff"></div><p class="readout" id="tradeoff-read"></p></div>
+      <p class="cap">Naturalness against word errors, means over 6,000 utterances, start noise σ = 0.25. Gray: σ = 0.5 and no start noise.</p>
+      <p>Each doubling of the steps moves the output right, toward more natural sound, and up, toward more errors. It passes the clean recording’s DNSMOS at two steps and the separator’s word error at four. Without start noise the steps barely move it.</p>
+
+      <h3>A little start noise is enough</h3>
+      <div class="fig solo"><div class="chart" id="noise"></div></div>
+      <p class="cap">One sampling step at each start-noise level σ, with 95% intervals; at σ = 0.25 also a second noise draw and the mean of eight. Dashed: the separator.</p>
+      <p>Without noise, one step gains almost nothing (13.3%); σ = 0.05 already gives the whole gain (10.9%), and averaging eight draws adds only 0.3 points. Told a σ that differs from the noise it gets, the network breaks (−4.7 and −10.7 dB SI-SDR), so why the noise matters stays open.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="errors">
+    <p class="no" aria-hidden="true">04</p>
+    <div class="body">
+      <h2>Invented, not borrowed</h2>
+
+      <div class="tabs" role="tablist" aria-label="View" data-tabs="errors">
+        <button role="tab"><span>1</span>Where</button>
+        <button role="tab"><span>2</span>How they sound</button>
+        <button role="tab"><span>3</span>Borrowed?</button>
+      </div>
+      <div class="fig solo"><div class="chart" id="errs"></div></div>
+      <p class="cap" id="errs-cap"></p>
+      <ul class="sq">
+        <li>Sixteen steps add errors where the target is quieter than the other talker: below −5 dB, from 22% to 30%.</li>
+        <li>One third of the new substitutions are single-word swaps, and 28% of those are one phoneme from the right word (1% for random pairs). The rest rewrite whole phrases.</li>
+        <li>Words of the other talker stay as rare as in the separator output: 0.15 per 100 words, against 23 in the raw mixture.</li>
+      </ul>
+
+      <h3>Cleaner than clean</h3>
+      <div class="tabs" role="tablist" aria-label="View" data-tabs="dnsmos">
+        <button role="tab"><span>1</span>By recording noise</button>
+        <button role="tab"><span>2</span>Removing the room by hand</button>
+      </div>
+      <div class="fig solo"><div class="chart" id="dns"></div></div>
+      <p class="cap" id="dns-cap"></p>
+      <p>The refined speech beats the clean recording on DNSMOS almost only in its background score, and the margin grows with the recording’s own noise floor. Gating the clean recording’s pauses recovers about half of it. LibriSpeech is read audiobooks, recorded in rooms; the refiner removes the room.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="takeaways">
+    <p class="no" aria-hidden="true">05</p>
+    <div class="body">
+      <h2>Take the average when the words matter</h2>
+      <ul class="sq">
+        <li>For a listener or a recognizer, the safe refiner returns the average: regression, or one flow step.</li>
+        <li>Sampling buys naturalness and pays in invented words, and DNSMOS rewards it for removing the room.</li>
+        <li>Words are cheap to check. Check them.</li>
+      </ul>
+      <h3>Limitations</h3>
+      <ul class="sq">
+        <li>One benchmark and one separator family: read English with WHAM! noise.</li>
+        <li>Whisper is the judge, and its language model makes invented words look plausible. No human transcripts, no listening test.</li>
+        <li>One training run per model; the twin was not tuned on its own. The compute cost of each step count is not reported.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="listen">
+    <p class="no" aria-hidden="true">06</p>
+    <div class="body">
+      <h2>Listening desk</h2>
+      <p>Six test sentences, six versions each. Switch versions while a sentence plays; the position stays. Click a word to hear it.</p>
+      <div class="desk" id="desk">
+        <nav class="dk-clips" data-role="clips" aria-label="Test sentences"></nav>
+        <div class="dk-stage">
+          <header class="dk-head">
+            <p class="dk-badge" data-role="badge"></p>
+            <h3 data-role="title">Loading…</h3>
+            <p class="dk-meta" data-role="meta"></p>
+          </header>
+          <div class="dk-versions" data-role="versions" role="radiogroup" aria-label="Version"></div>
+          <div class="dk-spec" data-role="spec" title="Click or drag to move the playhead">
+            <img data-role="spec-img" alt="" draggable="false">
+            <div class="dk-playhead" data-role="playhead"></div>
+            <div class="dk-loading" data-role="loading">Loading audio…</div>
+          </div>
+          <div class="dk-axis" data-role="axis" aria-hidden="true"></div>
+          <div class="dk-transport">
+            <button class="dk-play" data-role="play" type="button" aria-label="Play" disabled>
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z"/></svg>
+            </button>
+            <span class="dk-clock" data-role="clock">0:00.0 / 0:00.0</span>
+            <button class="dk-chip" data-role="loop" type="button" aria-pressed="false">loop</button>
+            <p class="dk-keys">pointer here: <kbd>Space</kbd> play <kbd>1</kbd>–<kbd>6</kbd> version <kbd>B</kbd> previous <kbd>←</kbd><kbd>→</kbd> seek</p>
+          </div>
+          <div class="dk-lines">
+            <div class="dk-line" data-role="ref-line"><p class="dk-line-label">Clean reference</p><p class="dk-words ref" data-role="ref-words"></p></div>
+            <div class="dk-line"><p class="dk-line-label"><span data-role="hyp-label">Whisper hears</span><span class="dk-tally" data-role="tally"></span></p><p class="dk-words" data-role="hyp-words"></p></div>
+          </div>
+          <ul class="dk-legend" aria-label="Word marks">
+            <li><span class="w st-fixed">fixed</span>the separator had it wrong</li>
+            <li><span class="w st-new">new</span>the separator had it right</li>
+            <li><span class="w st-wrong">wrong</span>still, or in the input</li>
+            <li><span class="w st-borrowed">other</span>the other talker’s word</li>
+            <li><span class="w st-missing">left out</span>missing</li>
+          </ul>
+          <p class="dk-takeaway" data-role="takeaway"></p>
+          <div class="dk-table-wrap"><table class="dk-table" data-role="table"></table></div>
+        </div>
+      </div>
+
+      <h3>References</h3>
+      <ol class="refs">
+        <li id="r1">Y. Luo and N. Mesgarani. Conv-TasNet: Surpassing ideal time–frequency magnitude masking for speech separation. IEEE/ACM TASLP 27(8), 2019.</li>
+        <li id="r2">R. Sawata et al. Diffiner: A versatile diffusion-based generative refiner for speech enhancement. Interspeech 2023.</li>
+        <li id="r3">M. Hirano et al. Diffusion-based signal refiner for speech separation. arXiv:2305.05857, 2023.</li>
+        <li id="r4">J. Cosentino, M. Pariente, S. Cornell, A. Deleforge and E. Vincent. LibriMix: An open-source dataset for generalizable speech separation. arXiv:2005.11262, 2020.</li>
+        <li id="r5">J.-M. Lemercier, J. Richter, S. Welker and T. Gerkmann. StoRM: A diffusion-based stochastic regeneration model for speech enhancement and dereverberation. IEEE/ACM TASLP 31, 2023.</li>
+        <li id="r6">J.-M. Lemercier, J. Richter, S. Welker and T. Gerkmann. Analysing diffusion-based generative approaches versus discriminative approaches for speech restoration. ICASSP 2023.</li>
+        <li id="r7">Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel and M. Le. Flow matching for generative modeling. ICLR 2023.</li>
+        <li id="r8">Y. Blau and T. Michaeli. The perception-distortion tradeoff. CVPR 2018.</li>
+        <li id="r9">J. Le Roux, S. Wisdom, H. Erdogan and J. R. Hershey. SDR – half-baked or well done? ICASSP 2019.</li>
+        <li id="r10">A. W. Rix, J. G. Beerends, M. P. Hollier and A. P. Hekstra. Perceptual evaluation of speech quality (PESQ). ICASSP 2001.</li>
+        <li id="r11">J. Jensen and C. H. Taal. An algorithm for predicting the intelligibility of speech masked by modulated noise maskers. IEEE/ACM TASLP 24(11), 2016.</li>
+        <li id="r12">C. K. A. Reddy, V. Gopal and R. Cutler. DNSMOS P.835: A non-intrusive perceptual objective speech quality metric to evaluate noise suppressors. ICASSP 2022.</li>
+        <li id="r13">S. Chen et al. WavLM: Large-scale self-supervised pre-training for full stack speech processing. IEEE JSTSP 16(6), 2022.</li>
+        <li id="r14">A. Radford et al. Robust speech recognition via large-scale weak supervision. ICML 2023.</li>
+        <li id="r15">M. Pariente et al. Asteroid: the PyTorch-based audio source separation toolkit for researchers. Interspeech 2020.</li>
+        <li id="r16">V. Panayotov, G. Chen, D. Povey and S. Khudanpur. Librispeech: an ASR corpus based on public domain audio books. ICASSP 2015.</li>
+        <li id="r17">G. Wichern et al. WHAM!: Extending speech separation to noisy environments. Interspeech 2019.</li>
+        <li id="r18">J. Richter, S. Welker, J.-M. Lemercier, B. Lay and T. Gerkmann. Speech enhancement and dereverberation with diffusion-based generative models. IEEE/ACM TASLP 31, 2023.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>FlowRefine-Sep · Qing (Arya) Zhong · 2026 · audio from LibriSpeech (CC BY 4.0) and WHAM! (CC BY-NC 4.0)</span>
+  <span class="links"><a href="/#research">← research</a><a href="https://github.com/aryaqzhong/FlowRefine-Sep">code ↗</a><a href="/projects/beyond-words/">beyond words →</a><a href="/">home</a></span>
+</footer>
+<script src="fr.js"></script>
+<script src="desk.js"></script>
+</body>
+</html>
