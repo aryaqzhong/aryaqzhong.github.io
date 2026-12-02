@@ -241,7 +241,7 @@
           <li>AdamW at 10<sup>−3</sup> with 2,000 warmup updates and cosine decay; the best full-song validation checkpoint, checked every 5,000 updates, is kept.</li>
           <li>Augmentation: random stem gains, cross-song remixing and 20% vocal-dominant mixtures.</li>
           <li>Loss on the reconstructed waveform: 10 × L1 plus a multi-resolution spectral term (FFT sizes 512, 1024, 2048), the same for every window, so changing the window does not change the objective.</li>
-          <li>The matched-compute learning-rate checks were prompted by test results and reuse the test songs, so they are exploratory. <a href="https://github.com/aryaqzhong/DualWindow-MSS/blob/main/configs/base.yaml">Configuration ↗</a> · <a href="https://github.com/aryaqzhong/DualWindow-MSS/blob/main/EXPERIMENTS.md">Follow-up record ↗</a></li>
+          <li>The matched-compute learning-rate checks were prompted by test results and reuse the test songs, so they are exploratory. <a href="https://github.com/aryaqzhong/DualWindow-MSS/blob/main/configs/base.yaml">Configuration ↗</a></li>
         </ul>
       </details>
     </div>
